@@ -228,24 +228,26 @@ window.CC = window.CC || {};
     const sd = M().stepDur(song);
     const meta = {
       title: song.name, bpm: song.bpm, beatsPerBar: 4, key: song.key + ' ' + song.scale, sampleRate: SR,
-      exportedWith: 'Campfire Composer', sections: [], gameStates: {}, layers: []
+      exportedWith: 'Campfire Composer', schemaVersion: 1, layersFollowMood: !!song.layersFollowMood, sections: [], gameStates: {}, layers: []
     };
     const usedSections = song.sections;
     for (let i = 0; i < usedSections.length; i++) {
       const s = usedSections[i];
       progress('Rendering loop: ' + s.name, i / (usedSections.length + 2));
-      const buf = await renderLoop(song, [s.id]);
+      // With stems, the loop uses all layers so the stems add up to it. Without stems, keep the mood level heard in the app.
+      const level = stems ? 3 : (song.layersFollowMood ? M().moodLevel(s.mood) : 3);
+      const buf = await renderLoop(song, [s.id], { level });
       const file = `loops/${String(i + 1).padStart(2, '0')}_${fname(s.name)}.wav`;
       files.push({ name: file, data: wav(buf, { start: 0, end: buf.length }) });
       if (mp3s) files.push({ name: file.replace('.wav', '.mp3'), data: await mp3(buf, 192) });
-      const entry = { name: s.name, mood: s.mood, bars: s.bars, beats: s.bars * 4, seconds: +(s.bars * 16 * sd).toFixed(4), loopStartSample: 0, loopEndSample: buf.length, file, stems: [] };
+      const entry = { name: s.name, mood: s.mood, bars: s.bars, beats: s.bars * 4, seconds: +(s.bars * 16 * sd).toFixed(4), loopStartSample: 0, loopEndSample: buf.length, mixLevel: level, file, stems: [] };
       if (stems) {
         const tracks = song.tracks.filter(t => !t.mute && (CC.song.activeClips(s)[t.id] || []).length);
         for (const t of tracks) {
-          const sb = await renderLoop(song, [s.id], { solo: t.id, level: 3 });
+          const sb = await renderLoop(song, [s.id], { solo: t.id, level });
           const sf = `stems/${fname(s.name)}/${fname(t.name)}.wav`;
           files.push({ name: sf, data: wav(sb, { start: 0, end: sb.length }) });
-          entry.stems.push({ track: t.name, layer: ['', 'calm', 'tense', 'intense'][t.layer || 1], file: sf });
+          entry.stems.push({ id: t.id, track: t.name, layer: ['', 'calm', 'tense', 'intense'][t.layer || 1], layerNumber: t.layer || 1, file: sf });
         }
       }
       meta.sections.push(entry);
@@ -254,7 +256,7 @@ window.CC = window.CC || {};
       const s = sec(song, v.section);
       if (s) meta.gameStates[state] = { section: s.name, loop: !v.once };
     }
-    meta.layers = song.tracks.map(t => ({ track: t.name, playsFrom: ['', 'calm', 'tense', 'intense'][t.layer || 1] }));
+    meta.layers = song.tracks.filter(t => !t.mute).map(t => ({ id: t.id, track: t.name, layer: t.layer || 1, playsFrom: ['', 'calm', 'tense', 'intense'][t.layer || 1] }));
     progress('Rendering full song…', 0.9);
     const full = await renderLoop(song, songPlan(song));
     files.push({ name: 'full_song_loop.wav', data: wav(full, { start: 0, end: full.length }) });
@@ -274,8 +276,12 @@ window.CC = window.CC || {};
       'loops/      One seamless loop per section. Set the file to loop in your engine.',
       '            Ringing notes from the end are already folded into the start, so there is no click or gap.',
       '            Each WAV also has a loop point stored inside it (smpl chunk), which Godot reads on import.',
-      'stems/      Each instrument of each section on its own, same length as the loop.',
-      '            Play them together in sync and fade layers in/out for adaptive music.',
+      ...(meta.sections.some(s => s.stems.length) ? [
+        'stems/      Each instrument of each section on its own, same length as the loop.',
+        '            Play them together in sync and fade layers in/out for adaptive music.',
+        '            Stems are rendered with all layers, and the section loop uses the same mix,',
+        '            so playing all stems together reproduces the section loop.'
+      ] : []),
       'music.json  Tempo, loop lengths in samples, game state -> section mapping and layer info.',
       'song.mid    The whole arrangement as MIDI, if you want to load it into other music software.',
       '',
