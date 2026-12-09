@@ -132,29 +132,50 @@ window.CC = window.CC || {};
     plan.forEach(id => { const s = sec(song, id); const name = text(s.name); meta.push({ t: base * TPS, order: 0, d: [0xff, 0x06, name.length, ...name] }); base += M().sectionSteps(s); });
     meta.push({ t: base * TPS, order: 0, d: [0xff, 0x06, 8, ...text('loop end')] });
     tracks.push(trackChunk(meta));
-    let melodicCh = 0;
-    song.tracks.forEach(tr => {
+    // Same mute/solo rule as playback. All layers are kept: a score should hold the full arrangement.
+    const anySolo = song.tracks.some(t => t.solo);
+    const audible = song.tracks.filter(t => !t.mute && (!anySolo || t.solo));
+    // Channel 9 (MIDI channel 10) is reserved for drums. After 15 melodic tracks, the rest share channel 15.
+    const MELODIC_CHANNELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
+    let melodicIndex = 0;
+    audible.forEach(tr => {
       const drums = tr.kind === 'drums';
-      const ch = drums ? 9 : (melodicCh === 9 ? ++melodicCh : melodicCh) % 16;
-      if (!drums) melodicCh++;
+      const ch = drums ? 9 : MELODIC_CHANNELS[Math.min(melodicIndex, MELODIC_CHANNELS.length - 1)];
       const nm = text(tr.name);
       const ev = [{ t: 0, order: 0, d: [0xff, 0x03, nm.length, ...nm] }];
+      if (!drums && melodicIndex === MELODIC_CHANNELS.length) {
+        const warn = text('More than 15 melodic tracks; extra tracks share channel 15');
+        ev.push({ t: 0, order: 0, d: [0xff, 0x01, ...vlq(warn.length), ...warn] });
+      }
+      if (!drums) melodicIndex++;
       const prog = CC.instruments.GM_PROGRAM[(tr.instrument || '').slice(3)];
       if (!drums) ev.push({ t: 0, order: 0, d: [0xc0 | ch, prog === undefined ? 80 : prog] });
       const rows = drums ? CC.instruments.kitRows(tr) : null;
+      let omitted = 0;
       let b = 0;
       plan.forEach(id => {
         const s = sec(song, id);
         const notes = CC.song.activeClips(s)[tr.id] || [];
         notes.forEach(n => {
           if (n.s >= M().sectionSteps(s)) return;
-          const key = drums ? (CC.instruments.GM_DRUM_NOTE[rows[n.p] && rows[n.p].id] || 60 + n.p) : n.p;
+          let key = n.p;
+          if (drums) {
+            key = CC.instruments.GM_DRUM_NOTE[rows[n.p] && rows[n.p].id];
+            if (key === undefined) { omitted++; return; } // e.g. game sound effects: no honest GM drum equivalent
+          }
           const vel = Math.max(1, Math.min(127, Math.round((n.v === undefined ? 0.8 : n.v) * 127)));
-          const on = (b + n.s) * TPS, off = (b + n.s + (drums ? 1 : n.l)) * TPS - 1;
+          // Swing delays odd 16th steps, as in playback (swingOffset). Shift on and off so the length is kept.
+          const swingSteps = (n.s % 2) ? (song.swing || 0) * 0.5 : 0;
+          const on = Math.round((b + n.s + swingSteps) * TPS);
+          const off = Math.max(on + 1, on + Math.round((drums ? 1 : n.l) * TPS) - 1);
           ev.push({ t: on, order: 2, d: [0x90 | ch, key, vel] }, { t: off, order: 1, d: [0x80 | ch, key, 0] });
         });
         b += M().sectionSteps(s);
       });
+      if (omitted) {
+        const note = text(`${omitted} note(s) omitted (no General MIDI drum equivalent)`);
+        ev.push({ t: 0, order: 0, d: [0xff, 0x01, ...vlq(note.length), ...note] });
+      }
       tracks.push(trackChunk(ev));
     });
     const header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (TPQ >> 8) & 255, TPQ & 255];
