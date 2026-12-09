@@ -52,7 +52,15 @@ window.CC = window.CC || {};
   }
   ui.commitOnly = function (label, parts) { afterChange(label, parts); };
   function setSaveState(t) { const e = $('#save-state'); if (e) e.textContent = t; }
-  CC.events.on('autosaved', () => setSaveState('Autosaved'));
+  let saveFailToast = false;
+  CC.events.on('autosaved', () => setSaveState('Saved in this browser'));
+  CC.events.on('autosaveFailed', () => {
+    setSaveState('Not saved — download a copy');
+    if (!saveFailToast) {
+      saveFailToast = true;
+      toast('This browser couldn’t save your song. Use Save (Ctrl+S) to keep a copy.');
+    }
+  });
 
   ui.undo = function () { const s = CC.song.undo(); if (s) { replaceSong(s); toast('Undone'); } };
   ui.redo = function () { const s = CC.song.redo(); if (s) { replaceSong(s); toast('Redone'); } };

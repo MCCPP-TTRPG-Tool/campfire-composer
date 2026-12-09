@@ -28,7 +28,10 @@ window.CC = window.CC || {};
       t.onerror = () => reject(t.error);
     });
   }
-  const put = (store, v) => tx(store, 'readwrite', s => s.put(v)).catch(e => console.warn('save failed', e));
+  async function put(store, v) {
+    try { await tx(store, 'readwrite', s => s.put(v)); return { ok: true }; }
+    catch (e) { console.warn('save failed', e); return { ok: false, error: e }; }
+  }
   const get = (store, k) => tx(store, 'readonly', s => s.get(k)).catch(() => null);
   const del = (store, k) => tx(store, 'readwrite', s => s.delete(k)).catch(() => null);
   const all = (store) => tx(store, 'readonly', s => s.getAll()).catch(() => []);
@@ -59,13 +62,22 @@ window.CC = window.CC || {};
     clearTimeout(timer);
     timer = setTimeout(() => saveNow(song), 700);
   }
+  // Reports what actually saved, so the UI never says "saved" when nothing was.
   async function saveNow(song) {
-    if (!song) return;
+    if (!song) return { local: false, idb: false };
     if (!song.projectId) song.projectId = CC.song.uid('p');
     const rec = { id: song.projectId, name: song.name, updated: Date.now(), song: JSON.stringify(song) };
-    try { localStorage.setItem('cc.autosave', rec.song); localStorage.setItem('cc.autosaveTime', String(rec.updated)); } catch (e) {}
-    await put('projects', rec);
-    CC.events.emit('autosaved', rec.updated);
+    let local = false;
+    try {
+      localStorage.setItem('cc.autosave', rec.song);
+      localStorage.setItem('cc.autosaveTime', String(rec.updated));
+      local = true;
+    } catch (e) { console.warn('localStorage save failed', e); }
+    const r = await put('projects', rec);
+    const idb = !!r.ok;
+    if (local || idb) CC.events.emit('autosaved', rec.updated, { local, idb });
+    else CC.events.emit('autosaveFailed', { local, idb });
+    return { local, idb };
   }
   function lastAutosave() {
     try { const s = localStorage.getItem('cc.autosave'); return s ? { song: JSON.parse(s), time: +localStorage.getItem('cc.autosaveTime') } : null; } catch (e) { return null; }
