@@ -305,7 +305,7 @@ window.CC = window.CC || {};
         opt('loop', `🔁 "${sec.name}" as a seamless loop`, 'Perfect for game background music. Ringing notes at the end are folded into the start so it repeats without a gap.'),
         opt('songloop', '🔁 Whole song as a seamless loop', 'The full song order, ready to repeat forever.'),
         opt('stems', '🎚 Separate instrument stems (ZIP)', 'One audio file per instrument, all the same length. Mix them in your game for adaptive music.'),
-        opt('midi', '🎼 MIDI file', 'The notes only, to open in other music software (like FL Studio).'),
+        opt('midi', '🎼 MIDI file', 'The notes only, to open in other music software (like FL Studio). No EQ, reverb or instrument loudness.'),
         opt('pack', '📦 Game-ready pack (ZIP)', 'Every section as a seamless loop + stems + MIDI + a music.json with tempo, loop points and game states.')),
       fmtRow, stemRow, packRow, prog, status);
     const go = h('button', { class: 'btn accent', onclick: run }, '⬇ Export');
