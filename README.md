@@ -14,6 +14,7 @@ Campfire Composer runs entirely in your web browser, with 128 real instrument so
 ## Saving and sharing songs
 - Songs autosave in the browser you're using ("Your songs" on the start screen).
 - **Save** makes a `.campfire` file that holds everything, including sounds you recorded or uploaded. Send it to a friend, and they can open it with **Open**.
+- Want to write a song file yourself, or have an AI write one? See [the `.campfire` song format](SONG-FORMAT.md).
 - **Export** gives you WAV, MP3, MIDI, stems, or a game-ready pack with seamless loops.
 
 ## Run it offline on a computer
